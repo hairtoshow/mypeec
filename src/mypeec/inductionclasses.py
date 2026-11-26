@@ -38,8 +38,21 @@ class rectangularJcell:
         return other.get_centroid() - self.get_centroid()
 
 
-def coplanarRectRectInduction(Jcell1:rectangularJcell, Jcell2:rectangularJcell ):
-    return (np.sum([
+def coplanarRectRectInduction(Jcell1:rectangularJcell, Jcell2:rectangularJcell, direction="x" ):
+    
+    prefactor = -mu_0/(4*np.pi)
+    
+    match direction:
+        case "x" | "X" | 0:
+            prefactor /= Jcell1.ylen()*Jcell2.ylen()
+        case "y" | "Y" | 1:
+            prefactor /= Jcell1.xlen()*Jcell2.xlen()
+        case _:
+            raise ValueError("expected 'x', 'X', 0, 'y', 'Y', or 1 for direction")
+    
+    
+    
+    return prefactor*(np.sum([
                 scipy.integrate.dblquad(
                     lambda x1, x2: np.sign(y1-Jcell1.get_centroid()[1])\
                         *np.sign(y2-Jcell2.get_centroid()[1])\
@@ -59,10 +72,8 @@ def coplanarRectRectInduction(Jcell1:rectangularJcell, Jcell2:rectangularJcell )
                       *Jcell2.ysides)
             for x1 in Jcell1.xsides 
         for x2 in Jcell2.xsides
-    ], axis = 0))\
-    /\
-    (Jcell1.area()*Jcell2.area())*\
-    (-mu_0/(4*np.pi))
+    ], axis = 0))
+    
 
 
 def getSquaregridCell(i:int,j:int, Jgrid, Jdirection:str=""):
@@ -140,8 +151,20 @@ def inductanceIntegralSideSide(movingcoord_sides1, movingcoord_sides2, fixedcoor
         return lam2(*movingcoord_sides1, *movingcoord_sides2, fixedcoord_1, fixedcoord_2)
 
 
-def coplanarRectRectInduction_analytic (Jcell1:rectangularJcell, Jcell2:rectangularJcell ):
-    return (np.sum([
+def coplanarRectRectInduction_analytic (Jcell1:rectangularJcell, Jcell2:rectangularJcell, direction="x" ):
+    
+    prefactor = -mu_0/(4*np.pi)
+
+    match direction:
+        case "x" | "X" | 0:
+            prefactor /= Jcell1.ylen()*Jcell2.ylen()
+        case "y" | "Y" | 1:
+            prefactor /= Jcell1.xlen()*Jcell2.xlen()
+        case _:
+            raise ValueError("expected 'x', 'X', 0, 'y', 'Y', or 1 for direction")
+    
+    
+    return prefactor*(np.sum([
                 inductanceIntegralSideSide(Jcell1.xsides, Jcell2.xsides, y1, y2)\
                 *np.sign(y1-Jcell1.get_centroid()[1])\
                         *np.sign(y2-Jcell2.get_centroid()[1])
@@ -155,29 +178,27 @@ def coplanarRectRectInduction_analytic (Jcell1:rectangularJcell, Jcell2:rectangu
                         *np.sign(x2-Jcell2.get_centroid()[0])
             for x1 in Jcell1.xsides 
         for x2 in Jcell2.xsides
-    ]))\
-    /\
-    (Jcell1.area()*Jcell2.area())*\
-    (-mu_0/(4*np.pi))
+    ]))
+    
 
 
 
 
 
-def getGridInductances(Jgrid) ->tuple[NDArray, list, tuple]:
+def getGridInductances(Jgrid) ->tuple[NDArray, int, tuple]:
     skipped_pairs = 0
     c_shp = (Jgrid[0].shape[0]-1,  Jgrid[1].shape[0]-1)
     
     inductances_shape = (c_shp[0] * c_shp[1],)*2
     inductances = np.full(inductances_shape,0.)
     filled_positions = np.full(inductances_shape, False)
-    for i1j1 in range(inductances.shape[0]): 
-        for i2j2 in range(i1j1, inductances.shape[1]):
+    for i1j1 in range(inductances.shape[0]): # type: ignore
+        for i2j2 in range(i1j1, inductances.shape[1]): # type: ignore
             if not filled_positions[i1j1,i2j2]:
                 #print(i2j2//c_shp[1],i2j2%c_shp[1])
                 cell1 = getSquaregridCell(i1j1//c_shp[1],i1j1%c_shp[1], Jgrid)
                 cell2 = getSquaregridCell(i2j2//c_shp[1],i2j2%c_shp[1], Jgrid)
-                inductances[i1j1,i2j2] = inductances[i2j2,i1j1] = coplanarRectRectInduction_analytic(cell1,cell2)
+                inductances[i1j1,i2j2] = inductances[i2j2,i1j1] = coplanarRectRectInduction_analytic(cell1,cell2,direction=Jgrid[2])
                 #inductances[i1j1,i2j2] = inductances[i2j2,i1j1] = 1
                 filled_positions[i1j1,i2j2] = filled_positions[i2j2,i1j1] = True
 
@@ -290,17 +311,17 @@ def compute_B_from_grid_matrix(Jgrid:list, grid_direction:str):
 
             matrix[ind, selectmask] = B_fil_Jx_integral_func(
                 *Bcenters[selectmask].T,
-                np.zeros(len(Bcenters[selectmask])),
+                np.zeros(len(Bcenters[selectmask])), #type: ignore
                 *source.xsides,
-                np.mean(source.ysides),
-                0, onaxis_abs_tolerance=0,
+                np.mean(source.ysides), #type: ignore
+                0, onaxis_abs_tolerance=0, #type: ignore
             ).T if grid_direction == "x" else \
             B_fil_Jy_integral_func(
                 *Bcenters[selectmask].T,
-                np.zeros(len(Bcenters[selectmask])),
+                np.zeros(len(Bcenters[selectmask])), #type: ignore
                 *source.ysides,
-                np.mean(source.xsides),
-                0,
+                np.mean(source.xsides), #type: ignore
+                0, #type: ignore
                 onaxis_abs_tolerance=0,
             ).T
 

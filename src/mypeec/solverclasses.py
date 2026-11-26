@@ -365,7 +365,7 @@ class ImplicitTimeSolver:
         Rs = np.diag(self.Rmat)
 
         D = np.ones(self.Amat_complete_grounded.shape[0])
-        D[:self.Amat.shape[0]] = np.sqrt((Rs[:self.Amat.shape[0]]**2))#Lsums[:self.Amat.shape[0]]*self.f_ref)**2  + 
+        D[:self.Amat.shape[0]] = np.sqrt((Rs[:self.Amat.shape[0]]**2+Lsums[:self.Amat.shape[0]]*self.f_ref)**2)
 
         return np.sqrt(D)
 
@@ -381,7 +381,7 @@ class ImplicitTimeSolver:
             # I_phys = I[:self.Amat.shape[0]] * self.Iref
             self.update_Rmat(self.update_R_func(I*self.Iref))
 
-        # d = self.compute_conditioning()
+        d = self.compute_conditioning()
 
         Idots_c_val, deltaVs_val, deltaVs_c_val = self.compute_sources(t, Idots_c, deltaVs, deltaVs_c)
 
@@ -389,8 +389,8 @@ class ImplicitTimeSolver:
         
         bigvector_c = np.concatenate([(deltaVs_complete + (self.Rmat_complete@I))  , Idots_c_val])
         L_kernel = np.copy(self.L_kernel)
-        # L_kernel[:self.Amat_complete_grounded.shape[0]] =  L_kernel[:self.Amat_complete_grounded.shape[0]]/d[:,None]
-        # L_kernel[:,-self.Amat_complete_grounded.shape[0]:] = L_kernel[:,-self.Amat_complete_grounded.shape[0]:] /d[None, :]
+        L_kernel[:self.Amat_complete_grounded.shape[0]] =  L_kernel[:self.Amat_complete_grounded.shape[0]]/d[:,None]
+        L_kernel[:,-self.Amat_complete_grounded.shape[0]:] = L_kernel[:,-self.Amat_complete_grounded.shape[0]:] /d[None, :]
         bigvector_s = np.linalg.solve(L_kernel , bigvector_c)
     
         try:
@@ -399,7 +399,7 @@ class ImplicitTimeSolver:
             self.Lkernels = [L_kernel]
 
 
-        return (bigvector_s[-self.Amat_complete_grounded.shape[0]:]), bigvector_s[:self.Amat_complete_grounded.shape[1]]
+        return (bigvector_s[-self.Amat_complete_grounded.shape[0]:])/d, bigvector_s[:self.Amat_complete_grounded.shape[1]]
 
 
 
