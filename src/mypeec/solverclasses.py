@@ -18,15 +18,16 @@ from warnings import warn
 import pandas as pd
 
 from time import perf_counter
-from IPython.display import update_display, Markdown
+from IPython.display import display, Markdown, DisplayHandle
 from collections import deque
-import uuid
 
 from scipy.optimize._numdiff import approx_derivative
 
 from scipy.integrate import solve_ivp
 
 from scipy.linalg import block_diag
+
+from uuid import uuid4
 
 
 
@@ -514,30 +515,33 @@ class ImplicitTimeSolver:
 
     class displayer:
 
+        registered_ids = set()
 
 
         def __init__(self):
-            self.display_id = str(uuid.uuid4())
-            self.handle = display("", display_id=self.display_id)
-         
-            
+            new_id = str(uuid4())
+            while new_id in type(self).registered_ids:
+                new_id = str(uuid4())
+            self.handle_id = new_id
+            type(self).registered_ids.add(self.handle_id)
 
-            
+            self.handle = DisplayHandle(display_id=self.handle_id)
 
-            # self.handles = {"t": display("", display_id=True)}
+        def create_new_display(self):
+            new_id = str(uuid4())
+            while new_id in type(self).registered_ids:
+                new_id = str(uuid4())
+            self.handle_id = new_id
+            type(self).registered_ids.add(self.handle_id)
 
-            # if self.elapsed_t:
-            #     self.handles["elapsed_t"] = display("", display_id=True)
-            # if self.avg_speed >0 : 
-            #     self.handles["avg_speed"] = display("", display_id=True)
-            # if self.missing_time_estimate:
-            #     self.handles["missing_time_estimate"] = display("", display_id=True)
-            
+            self.handle = DisplayHandle(display_id=self.handle_id)
+    
+        
         def set_display_parameters(self, time_span:Sequence[float | np.number], elapsed_t:bool=True, avg_speed:int | np.integer = 10, missing_time_estimate:bool = True, update_every:float=0.1):
             
             assert len(time_span) == 2
             self.time_span = time_span
-
+            # self.handle = DisplayHandle(display_id=self.handle_id)
 
             self.displaydata = {
                                 "start_t":perf_counter(),
@@ -545,8 +549,9 @@ class ImplicitTimeSolver:
                                 "min_missing_time": np.finfo(np.float64).max,
                                 "max_missing_time": np.finfo(np.float64).min}
     
+    
             self.displaydata["store_last_ts"] = deque([self.displaydata["start_t"]])
-
+            self.displaydata["last_update_t"] = None
 
             self.elapsed_t = elapsed_t
             self.avg_speed = avg_speed
@@ -587,15 +592,14 @@ class ImplicitTimeSolver:
 
                     missing_time = (self.time_span[1] - t) / tsol_over_tcalc_mean if not np.isclose(tsol_over_tcalc_mean, 0) else np.nan
 
-                    # if missing_time > self.displaydata["max_missing_time"]: 
-                    #     self.displaydata["max_missing_time"] = missing_time
-                    # if missing_time < self.displaydata["min_missing_time"]:
-                    #     self.displaydata["min_missing_time"] = missing_time
-
                     printstr += f"<br>missing calculation time: {missing_time:.1e} s"#, min: {self.displaydata["min_missing_time"]:.1e} s, max: {self.displaydata["max_missing_time"]:.1e}"
 
-
-            update_display(Markdown(printstr), display_id=self.display_id)
+            if self.displaydata["last_update_t"] is None:
+                self.displaydata["last_update_t"] = self.displaydata["store_last_ts"][-1]
+                self.handle.display(Markdown(printstr))
+            elif (self.displaydata["store_last_ts"][-1] - self.displaydata["last_update_t"]) > self.update_every:
+                self.displaydata["last_update_t"] = self.displaydata["store_last_ts"][-1]
+                self.handle.update(Markdown(printstr))
                 
-
+                
 

@@ -1,7 +1,9 @@
 from matplotlib.collections import LineCollection
+from matplotlib.colors import Colormap, Normalize
 from matplotlib.axes import Axes
 from matplotlib.colorbar import Colorbar
 from matplotlib.figure import Figure
+from matplotlib.quiver import Quiver
 
 
 from typing import Iterable
@@ -9,11 +11,6 @@ from typing import Iterable
 from .miscellanea import centered_norm ,expandinterval
 from .graphclasses_with_nx import circuitGraph
 import numpy as np
-
-
-
-
-
 
 
 def make_current_density_linecollection(
@@ -88,7 +85,13 @@ def make_current_density_linecollection(
 
 
 
-def plot_current_density_linecollection(lc: LineCollection, fig: Figure, ax: Axes) -> Colorbar:
+def plot_current_density_linecollection(
+    lc: LineCollection,
+    fig: Figure,
+    ax: Axes,
+    cmap: str | Colormap | None = None,
+    norm: Normalize | None = None,
+) -> Colorbar:
     """Add a current-density line collection and format its plot.
 
     Parameters
@@ -99,12 +102,25 @@ def plot_current_density_linecollection(lc: LineCollection, fig: Figure, ax: Axe
         Figure used to create the colorbar.
     ax : matplotlib.axes.Axes
         Axes on which to draw the collection.
+    cmap : str or matplotlib.colors.Colormap, optional
+        Colormap to use. Defaults to the collection's existing colormap.
+    norm : matplotlib.colors.Normalize, optional
+        Normalization to apply directly to the signed current-density values.
+        Defaults to a zero-centered norm based on the data.
 
     Returns
     -------
     matplotlib.colorbar.Colorbar
         Colorbar for the current-density values.
     """
+    if cmap is not None:
+        lc.set_cmap(cmap)
+    if norm is None:
+        current_densities = lc.get_array()
+        if current_densities is not None:
+            norm = centered_norm(current_densities)
+    if norm is not None:
+        lc.set_norm(norm)
     ax.add_collection(lc)
     pts = np.vstack(lc.get_segments())
     xmin, ymin = pts.min(axis=0)
@@ -119,16 +135,81 @@ def plot_current_density_linecollection(lc: LineCollection, fig: Figure, ax: Axe
     return colorbar
 
 
+def plot_current_density_linecollection_with_arrows(
+    lc: LineCollection,
+    fig: Figure,
+    ax: Axes,
+    quiver: Quiver,
+    cmap: str | Colormap | None = None,
+    norm: Normalize | None = None,
+) -> Colorbar:
+    """Plot current-density segments with centered arrows and magnitude colors.
+
+    The sign of each collection value sets the arrow direction; its absolute
+    value sets the segment and arrow color. ``quiver`` is the arrow collection
+    to initialize or update. ``cmap`` defaults to ``"viridis"``.
+
+    Parameters
+    ----------
+    quiver : matplotlib.quiver.Quiver
+        Arrow collection with one entry per line segment.
+    """
+    segments = lc.get_segments()
+    if not segments:
+        raise ValueError("The line collection must contain at least one segment")
+    current_densities = lc.get_array()
+    if current_densities is None:
+        raise ValueError("The line collection must have current-density values")
+
+    current_values = np.asarray(current_densities, dtype=float)
+    if current_values.ndim != 1 or len(current_values) != len(segments):
+        raise ValueError("The line collection must have one current density per segment")
+    if quiver.axes is not ax:
+        raise ValueError("The quiver must belong to the supplied axes")
+    if quiver.N != len(segments):
+        raise ValueError("The quiver must contain one arrow per line segment")
+
+    segments_array = np.asarray(segments, dtype=float)
+    starts = segments_array[:, 0]
+    ends = segments_array[:, -1]
+    centers = (starts + ends) / 2
+    directions = (ends - starts) * np.sign(current_values)[:, np.newaxis] * 0.3
+    magnitudes = np.abs(current_values)
+
+    if norm is None:
+        norm = Normalize(vmin=0, vmax=float(np.max(magnitudes)) or 1)
+
+    plot_cmap = "viridis" if cmap is None else cmap
+
+    lc.set_array(magnitudes)
+    lc.set_cmap(plot_cmap)
+    lc.set_norm(norm)
+    quiver.set_offsets(centers)
+    quiver.set_UVC(directions[:, 0], directions[:, 1], magnitudes)
+    quiver.set_cmap(plot_cmap)
+    quiver.set_norm(norm)
+    colorbar = plot_current_density_linecollection(
+        lc, fig, ax, cmap=plot_cmap, norm=norm
+    )
+    colorbar.set_label("Current density magnitude (A/m^2)")
+    ax.set_title("Current density magnitude along edges")
+    return colorbar
+
+
 def update_lc_colors(
     lc: LineCollection,
     graph: circuitGraph,
     Js: Iterable[float] | None = None,
     Is: Iterable[float] | None = None,
+    quiver: Quiver | None = None,
+    update_norm: bool = True,
 ) -> list[LineCollection]:
     """Update collection colors from edge currents or current densities.
 
     Provide exactly one of ``Js`` or ``Is``. Currents are converted to
-    densities using ``graph.calc_Js``.
+    densities using ``graph.calc_Js``. If ``quiver`` is provided, also update
+    its arrow directions and color it by current-density magnitude. When
+    ``update_norm`` is true, recompute the magnitude-based color normalization.
     """
     if Js is not None:
         if Is is not None:
@@ -144,7 +225,32 @@ def update_lc_colors(
     if js_values.ndim != 1 or len(js_values) != edge_count:
         raise ValueError(f"Expected one current or current density per edge ({edge_count} values)")
 
-    lc.set_array(js_values)
+    if quiver is None:
+        lc.set_array(js_values)
+        return [lc]
+
+    segments = lc.get_segments()
+    if not segments:
+        raise ValueError("The line collection must contain at least one segment")
+    if len(segments) != edge_count:
+        raise ValueError(f"Expected one line segment per graph edge ({edge_count} values)")
+    if quiver.N != edge_count:
+        raise ValueError(f"Expected one quiver arrow per graph edge ({edge_count} values)")
+
+    segments_array = np.asarray(segments, dtype=float)
+    starts = segments_array[:, 0]
+    ends = segments_array[:, -1]
+    centers = (starts + ends) / 2
+    magnitudes = np.abs(js_values)
+    directions = (ends - starts) * np.sign(js_values)[:, np.newaxis] * 0.3
+    norm = Normalize(vmin=0, vmax=float(np.max(magnitudes)) or 1)
+    lc.set_array(magnitudes)
+    if update_norm:
+        lc.set_norm(norm)
+    quiver.set_offsets(centers)
+    quiver.set_UVC(directions[:, 0], directions[:, 1], magnitudes)
+    quiver.set_cmap(lc.get_cmap())
+    quiver.set_norm(norm if update_norm else lc.norm)
     return [lc]
 
 
@@ -162,11 +268,14 @@ class LineCollection_circuitGraphPlotter:
         Read-only reference to the circuit graph.
     lc : LineCollection
         Current-density line collection managed by this plotter.
+    quiver : Quiver | None
+        Arrow collection used by the arrow plot, when initialized.
     """
 
     def __init__(self, cgraph: circuitGraph) -> None:
         self._cgraph = cgraph
         self.lc = LineCollection([])
+        self.quiver: Quiver | None = None
 
     @property
     def cgraph(self) -> circuitGraph:
@@ -186,10 +295,58 @@ class LineCollection_circuitGraphPlotter:
         self,
         Js: Iterable[float] | None = None,
         Is: Iterable[float] | None = None,
+        update_norm: bool = False,
     ) -> list[LineCollection]:
-        """Update the stored collection colors from currents or densities."""
-        return update_lc_colors(self.lc, self.cgraph, Js=Js, Is=Is)
+        """Update colors and arrows, optionally recomputing their color norm."""
+        return update_lc_colors(
+            self.lc,
+            self.cgraph,
+            Js=Js,
+            Is=Is,
+            quiver=self.quiver,
+            update_norm=update_norm,
+        )
 
-    def plot_current_density_linecollection(self, fig: Figure, ax: Axes) -> Colorbar:
+    def plot_current_density_linecollection(
+        self,
+        fig: Figure,
+        ax: Axes,
+        cmap: str | Colormap | None = None,
+        norm: Normalize | None = None,
+    ) -> Colorbar:
         """Draw the stored collection on ``ax`` and return its colorbar."""
-        return plot_current_density_linecollection(self.lc, fig, ax)
+        return plot_current_density_linecollection(
+            self.lc, fig, ax, cmap=cmap, norm=norm
+        )
+
+    def plot_current_density_linecollection_with_arrows(
+        self,
+        fig: Figure,
+        ax: Axes,
+        cmap: str | Colormap | None = None,
+        norm: Normalize | None = None,
+    ) -> Colorbar:
+        """Draw the stored collection with arrows and return its colorbar."""
+        segments = self.lc.get_segments()
+        if not segments:
+            raise ValueError("The line collection must contain at least one segment")
+        quiver = self.quiver
+        if quiver is None or quiver.axes is not ax or quiver.N != len(segments):
+            centers = np.asarray(
+                [(segment[0] + segment[-1]) / 2 for segment in segments],
+                dtype=float,
+            )
+            quiver = ax.quiver(
+                centers[:, 0],
+                centers[:, 1],
+                np.zeros(len(segments)),
+                np.zeros(len(segments)),
+                pivot="middle",
+                angles="xy",
+                scale_units="xy",
+                scale=1,
+            )
+            self.quiver = quiver
+        return plot_current_density_linecollection_with_arrows(
+            self.lc, fig, ax, quiver=quiver, cmap=cmap, norm=norm
+        )
