@@ -13,7 +13,7 @@ from sympy import Expr, lambdify
 
 
 from warnings import warn
-
+import warnings
 
 import pandas as pd
 
@@ -366,9 +366,24 @@ class ImplicitTimeSolver:
         Rs = np.diag(self.Rmat)
 
         D = np.ones(self.Amat_complete_grounded.shape[0])
-        D[:self.Amat.shape[0]] = np.sqrt((Rs[:self.Amat.shape[0]]**2+Lsums[:self.Amat.shape[0]]*self.f_ref)**2)
 
-        return np.sqrt(D)
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "error",
+                message=r".*divide by zero encountered in log.*",
+                category=RuntimeWarning
+            )
+
+            logs = np.log([Rs[:self.Amat.shape[0]], Lsums[:self.Amat.shape[0]]*self.f_ref])
+            whichlog = np.argmax(np.abs(logs), axis=0)
+        
+
+
+            D[:self.Amat.shape[0]] = np.exp(logs[whichlog, np.arange(logs.shape[1])])#np.sqrt(Rs[:self.Amat.shape[0]]**2+(Lsums[:self.Amat.shape[0]]*self.f_ref)**2)
+
+            #D[:self.Amat.shape[0]] = np.exp(np.mean(np.log([Rs[:self.Amat.shape[0]], Lsums[:self.Amat.shape[0]]*self.f_ref]),axis=0))#np.sqrt(Rs[:self.Amat.shape[0]]**2+(Lsums[:self.Amat.shape[0]]*self.f_ref)**2)
+
+            return D #np.sqrt(D)
 
     
 
@@ -388,7 +403,7 @@ class ImplicitTimeSolver:
 
         deltaVs_complete = np.concatenate([deltaVs_val, deltaVs_c_val])
         
-        bigvector_c = np.concatenate([(deltaVs_complete + (self.Rmat_complete@I))  , Idots_c_val])
+        bigvector_c = np.concatenate([(deltaVs_complete + (self.Rmat_complete@I))/d  , Idots_c_val])
         L_kernel = np.copy(self.L_kernel)
         L_kernel[:self.Amat_complete_grounded.shape[0]] =  L_kernel[:self.Amat_complete_grounded.shape[0]]/d[:,None]
         L_kernel[:,-self.Amat_complete_grounded.shape[0]:] = L_kernel[:,-self.Amat_complete_grounded.shape[0]:] /d[None, :]
@@ -582,10 +597,10 @@ class ImplicitTimeSolver:
                     l.popleft()
 
                     
-            if self.avg_speed > 2:
+            if self.avg_speed >= 2:
 
                 tsol_over_tcalc = np.diff(self.displaydata["store_last_tsols"])/np.diff(self.displaydata["store_last_ts"])
-                tsol_over_tcalc_mean = np.median(tsol_over_tcalc[np.isfinite(tsol_over_tcalc)])
+                tsol_over_tcalc_mean = np.mean(tsol_over_tcalc[np.isfinite(tsol_over_tcalc)])
                 printstr += f"<br>avg speed last {self.avg_speed:d} iterations: {tsol_over_tcalc_mean:.1e}"
 
                 if self.missing_time_estimate:
