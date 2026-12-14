@@ -17,7 +17,7 @@ from networkx import NetworkXNotImplemented
 from .graphclasses import find_in_sorted_list
 from .miscellanea import block_diag, null_space, copy_signature
 
-from typing import Protocol
+from typing import Protocol, overload
 
 
 
@@ -164,6 +164,11 @@ class Graph_with_EdgeEdge_directed:
         return returnlist
       
 
+    def update_edges_matrix(self, submatrix:ArrayLike, edges:list[tuple[Hashable, Hashable]], index:int=0):
+        selfedges = list(self.get_edges())
+        indices = [selfedges.index(ed) for ed in edges]
+
+        self.matlist[index][np.ix_(indices, indices)] = submatrix 
 
 
 
@@ -523,8 +528,14 @@ class circuitGraph(Graph_with_EdgeEdge_directed):
 
         return quiver
 
+@overload
+def compose_trackedgraphs(G: circuitGraph,H:circuitGraph) -> circuitGraph: ...
 
-def compose_trackedgraphs(G: Graph_with_EdgeEdge_directed,H:Graph_with_EdgeEdge_directed):
+@overload
+def compose_trackedgraphs(G: Graph_with_EdgeEdge_directed,H:Graph_with_EdgeEdge_directed) -> Graph_with_EdgeEdge_directed: ...
+
+
+def compose_trackedgraphs(G: Graph_with_EdgeEdge_directed,H:Graph_with_EdgeEdge_directed) -> Graph_with_EdgeEdge_directed:
     if any(np.diff(sorted(list(G.graph.nodes))) > 1):
         G.aufbau_nodes()
     if any(np.diff(sorted(list(H.graph.nodes))) > 1):
@@ -536,8 +547,11 @@ def compose_trackedgraphs(G: Graph_with_EdgeEdge_directed,H:Graph_with_EdgeEdge_
     newgraph, corr = G_H_compose_with_edgetracking_directed(G.graph,H.graph)
 
     assert len(G.matlist) == len(H.matlist)
-    newmatlist = [np.array(block_diag(matG, matH))[corr][:,corr] for matG, matH in zip(G.matlist, H.matlist) ]
+    newmatlist = [np.array(block_diag_fortensor(matG, matH))[corr][:,corr] for matG, matH in zip(G.matlist, H.matlist) ]
 
+    if isinstance(G, circuitGraph) and isinstance(H, circuitGraph):
+        return circuitGraph(newgraph, newmatlist[0], newmatlist[1])
+    
     return Graph_with_EdgeEdge_directed(newgraph, newmatlist)
 
 
@@ -614,7 +628,7 @@ def G_H_compose_with_edgetracking_directed(G, H=None, nodes_mapping: dict | Call
 
     return G, correspondance # , correspondanceG, correspondanceH
 
-from typing import overload
+
 
 @overload
 def contract_nodes_keeping_geometry(Gsource:circuitGraph, mappings:list[dict]) -> circuitGraph: ...
@@ -755,6 +769,112 @@ def initialize_squaregrid_graph(ggraph:Union[nx.Graph, nx.DiGraph], nnodes_x:int
     return tuple(())
 
 
+def shift_cells_plane(
+    g: nx.Graph,
+    shift: ArrayLike,
+    nodes: Iterable[Hashable] | None = None,
+):
+    """Shift the saved geometric positions for selected graph nodes."""
+    shift_array = np.asarray(shift, dtype=float)
+    if shift_array.ndim != 1:
+        raise ValueError("shift must be a one-dimensional vector")
+
+    selected_nodes = g.nodes if nodes is None else nodes
+
+    for node in selected_nodes:
+        geom_poss = g.nodes[node].get("geom_poss")
+        if geom_poss is None:
+            geom_poss = {node: g.nodes[node]["pos"]}
+            g.nodes[node]["geom_poss"] = geom_poss
+
+        for original_node, position in geom_poss.items():
+            position_array = np.asarray(position)
+            if position_array.shape != shift_array.shape:
+                raise ValueError(
+                    f"Position for node {node!r} has shape {position_array.shape}; "
+                    f"expected {shift_array.shape}"
+                )
+
+            shifted = position_array + shift_array
+            if isinstance(position, tuple):
+                shifted = tuple(shifted.tolist())
+            elif isinstance(position, list):
+                shifted = shifted.tolist()
+
+            geom_poss[original_node] = shifted
 
 
 
+def pad_geom_poss_z(
+    g: nx.Graph,
+    z: float = 0.0,
+    nodes: Iterable[Hashable] | None = None,
+):
+    """Append z to 2D positions in each selected node's ``geom_poss``."""
+    selected_nodes = g.nodes if nodes is None else nodes
+
+    for node in selected_nodes:
+        geom_poss = g.nodes[node].get("geom_poss")
+        if geom_poss is None:
+            geom_poss = {node: g.nodes[node]["pos"]}
+            g.nodes[node]["geom_poss"] = geom_poss
+
+        for original_node, position in geom_poss.items():
+            position_array = np.asarray(position, dtype=float)
+
+            if position_array.shape == (2,):
+                padded = np.append(position_array, z)
+                if isinstance(position, tuple):
+                    padded = tuple(padded.tolist())
+                elif isinstance(position, list):
+                    padded = padded.tolist()
+                geom_poss[original_node] = padded
+            elif position_array.shape != (3,):
+                raise ValueError(
+                    f"Position for node {node!r} has shape {position_array.shape}; "
+                    "expected a 2D or 3D coordinate"
+                )
+
+
+
+def draw_graph_3d(g: nx.Graph, ax=None):
+    """Pad graph geometry to 3D and draw its nodes and edges."""
+    if ax is None:
+        fig = plt.figure()
+        ax = fig.add_subplot(111, projection="3d")
+    elif getattr(ax, "name", None) != "3d":
+        raise ValueError("ax must be a 3D matplotlib axis")
+
+    pad_geom_poss_z(g, z=0)
+
+    node_positions = {}
+    for node, data in g.nodes(data=True):
+        geom_poss = data.get("geom_poss")
+        if not geom_poss:
+            raise ValueError(f"Node {node!r} has no geometric positions")
+
+        coordinates = np.asarray(list(geom_poss.values()), dtype=float)
+        if coordinates.ndim != 2 or coordinates.shape[1] != 3:
+            raise ValueError(f"Node {node!r} geometry must contain 2D or 3D positions")
+        node_positions[node] = coordinates.mean(axis=0)
+
+    if node_positions:
+        coordinates = np.asarray(list(node_positions.values()))
+        ax.scatter(coordinates[:, 0], coordinates[:, 1], coordinates[:, 2])
+        for node, position in node_positions.items():
+            ax.text(position[0], position[1], position[2], str(node))
+
+    for source, target in g.edges():
+        start = node_positions[source]
+        end = node_positions[target]
+        ax.plot(
+            [start[0], end[0]],
+            [start[1], end[1]],
+            [start[2], end[2]],
+            color="black",
+        )
+
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+    ax.set_zlabel("z")
+    return ax

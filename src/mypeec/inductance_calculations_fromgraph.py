@@ -23,7 +23,6 @@ def get_geom_poss_edge(ggraph:nx.Graph, edge: tuple):
     return positions
 
 
-
 def self_inductance_edge(ggraph: nx.Graph, edge: tuple):
     # Implementation for calculating self-inductance
     edge_data = ggraph.get_edge_data(*edge)

@@ -8,6 +8,33 @@ import matplotlib.pyplot as plt
 import sympy as sy
 
 
+class Jgrid2D:
+    def __init__(
+        self,
+        x_borders: np.ndarray,
+        y_borders: np.ndarray,
+        direction: str | int,
+    ):
+        self.x_borders = x_borders
+        self.y_borders = y_borders
+        self.direction = direction
+
+    def _legacy_values(self):
+        return (self.x_borders, self.y_borders, self.direction)
+    def __getitem__(self, key):
+        if not isinstance(key, int):
+            raise TypeError("Jgrid supports indexing by a single integer only")
+
+        return self._legacy_values()[key]
+
+    def __iter__(self):
+        return iter(self._legacy_values())
+
+    def __len__(self):
+        return 3
+
+
+
 class rectangularJcell:
     xsides: Annotated[np.typing.NDArray[np.float64], (2,)]
     ysides: Annotated[np.typing.NDArray[np.float64], (2,)]

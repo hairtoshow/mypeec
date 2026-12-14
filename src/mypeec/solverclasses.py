@@ -374,16 +374,18 @@ class ImplicitTimeSolver:
                 category=RuntimeWarning
             )
 
-            logs = np.log([Rs[:self.Amat.shape[0]], Lsums[:self.Amat.shape[0]]*self.f_ref])
-            whichlog = np.argmax(np.abs(logs), axis=0)
+            # logs = np.log([Rs[:self.Amat.shape[0]], Lsums[:self.Amat.shape[0]]*self.f_ref])
+            # whichlog = np.argmax(np.abs(logs), axis=0)
         
 
 
-            D[:self.Amat.shape[0]] = np.exp(logs[whichlog, np.arange(logs.shape[1])])#np.sqrt(Rs[:self.Amat.shape[0]]**2+(Lsums[:self.Amat.shape[0]]*self.f_ref)**2)
+            # D[:self.Amat.shape[0]] = np.exp(logs[whichlog, np.arange(logs.shape[1])])#np.sqrt(Rs[:self.Amat.shape[0]]**2+(Lsums[:self.Amat.shape[0]]*self.f_ref)**2)
 
             #D[:self.Amat.shape[0]] = np.exp(np.mean(np.log([Rs[:self.Amat.shape[0]], Lsums[:self.Amat.shape[0]]*self.f_ref]),axis=0))#np.sqrt(Rs[:self.Amat.shape[0]]**2+(Lsums[:self.Amat.shape[0]]*self.f_ref)**2)
 
-            return D #np.sqrt(D)
+            D[:self.Amat.shape[0]] = Lsums * self.f_ref
+
+            return np.sqrt(D)
 
     
 
